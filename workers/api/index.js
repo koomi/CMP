@@ -8,7 +8,7 @@ function jsonResponse(data, status = 200) {
     return new Response(JSON.stringify(data), {
         status,
         headers: {
-            'Content-Type': 'application/json',
+            'Content-Type': 'application/json; charset=utf-8',
             ...corsHeaders,
         },
     });
@@ -18,29 +18,112 @@ function errorResponse(message, status = 400) {
     return jsonResponse({ error: message }, status);
 }
 
-async function getDb(env) {
-    return env.DB;
+// ==========================================
+// KV 数据访问辅助函数
+// ==========================================
+const KV_KEYS = {
+    PROJECTS: 'data:projects',
+    CUSTOMERS: 'data:customers',
+    DEPOSITS: 'data:deposits',
+    TASKS: 'data:tasks',
+    OPTIONS: 'data:options',
+    SYSTEM_SETTINGS: 'data:system_settings',
+    AUTH_PASSWORD: 'auth:password',
+};
+
+async function kvGetJson(env, key, defaultValue = []) {
+    const val = await env.KV.get(key, { type: 'json' });
+    return val !== null ? val : defaultValue;
 }
 
-function parseJsonField(jsonStr) {
-    if (!jsonStr) return null;
+async function kvPutJson(env, key, data) {
+    await env.KV.put(key, JSON.stringify(data));
+}
+
+// ==========================================
+// HMAC-SHA256 Token 签发与校验
+// ==========================================
+async function getCryptoKey(secret) {
+    const enc = new TextEncoder();
+    return crypto.subtle.importKey(
+        'raw',
+        enc.encode(secret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign', 'verify']
+    );
+}
+
+function base64UrlEncode(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlDecode(str) {
+    str = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (str.length % 4) str += '=';
+    const binary = atob(str);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+}
+
+async function signToken(payload, secret) {
+    const key = await getCryptoKey(secret);
+    const enc = new TextEncoder();
+    const headerB64 = base64UrlEncode(enc.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+    const payloadB64 = base64UrlEncode(enc.encode(JSON.stringify(payload)));
+    const data = `${headerB64}.${payloadB64}`;
+    const sig = await crypto.subtle.sign('HMAC', key, enc.encode(data));
+    return `${data}.${base64UrlEncode(sig)}`;
+}
+
+async function verifyToken(token, secret) {
     try {
-        return JSON.parse(jsonStr);
+        const parts = token.split('.');
+        if (parts.length !== 3) return null;
+        const [headerB64, payloadB64, sigB64] = parts;
+        const key = await getCryptoKey(secret);
+        const enc = new TextEncoder();
+        const valid = await crypto.subtle.verify(
+            'HMAC',
+            key,
+            base64UrlDecode(sigB64),
+            enc.encode(`${headerB64}.${payloadB64}`)
+        );
+        if (!valid) return null;
+        const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(payloadB64)));
+        if (payload.exp && Date.now() > payload.exp) return null;
+        return payload;
     } catch {
-        return jsonStr;
+        return null;
     }
 }
 
-function stringifyField(obj) {
-    if (typeof obj === 'string') return obj;
-    return JSON.stringify(obj);
+function getSecret(env) {
+    return env.JWT_SECRET || env.API_PASSWORD || env.DEFAULT_PASSWORD || 'credit-platform-secret-key-2026';
 }
 
+// ==========================================
+// 路由器
+// ==========================================
 const Router = {
     routes: [],
 
-    register(method, path, handler) {
-        this.routes.push({ method, path, handler });
+    register(method, path, handler, options = {}) {
+        const paramNames = [];
+        const regexStr = path.replace(/:([a-zA-Z_]+)/g, (_, name) => {
+            paramNames.push(name);
+            return '([^/]+)';
+        });
+        const regex = new RegExp(`^${regexStr}$`);
+        this.routes.push({ method, regex, paramNames, handler, public: !!options.public });
     },
 
     async handle(request, env) {
@@ -49,7 +132,25 @@ const Router = {
         const path = url.pathname;
 
         for (const route of this.routes) {
-            if (route.method === method && route.path === path) {
+            const match = path.match(route.regex);
+            if (route.method === method && match) {
+                if (!route.public) {
+                    const authHeader = request.headers.get('Authorization') || '';
+                    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+                    if (!token) {
+                        return errorResponse('未授权，请先登录', 401);
+                    }
+                    const payload = await verifyToken(token, getSecret(env));
+                    if (!payload) {
+                        return errorResponse('登录已过期或无效，请重新登录', 401);
+                    }
+                }
+
+                const params = {};
+                route.paramNames.forEach((name, i) => {
+                    params[name] = decodeURIComponent(match[i + 1]);
+                });
+                url.params = params;
                 return await route.handler(request, env, url);
             }
         }
@@ -58,15 +159,54 @@ const Router = {
     }
 };
 
-Router.register('OPTIONS', '/', async (req, env) => {
-    return new Response(null, { headers: corsHeaders });
+// ==========================================
+// 认证接口
+// ==========================================
+Router.register('POST', '/auth/login', async (req, env) => {
+    try {
+        const { password } = await req.json();
+        const kvPassword = await env.KV.get(KV_KEYS.AUTH_PASSWORD);
+        const storedPassword = kvPassword || env.API_PASSWORD || env.DEFAULT_PASSWORD || 'admin123';
+
+        if (password === storedPassword) {
+            const token = await signToken(
+                { role: 'admin', exp: Date.now() + 7 * 24 * 60 * 60 * 1000 },
+                getSecret(env)
+            );
+            return jsonResponse({ success: true, token });
+        }
+        return errorResponse('密码错误', 401);
+    } catch {
+        return errorResponse('请求格式错误', 400);
+    }
+}, { public: true });
+
+Router.register('POST', '/auth/change-password', async (req, env) => {
+    try {
+        const { currentPassword, newPassword } = await req.json();
+        if (!currentPassword || !newPassword || newPassword.length < 6) {
+            return errorResponse('新密码长度不能少于 6 位');
+        }
+        const kvPassword = await env.KV.get(KV_KEYS.AUTH_PASSWORD);
+        const storedPassword = kvPassword || env.API_PASSWORD || env.DEFAULT_PASSWORD || 'admin123';
+
+        if (currentPassword !== storedPassword) {
+            return errorResponse('当前密码不正确', 400);
+        }
+
+        await env.KV.put(KV_KEYS.AUTH_PASSWORD, newPassword);
+        return jsonResponse({ success: true, message: '密码修改成功' });
+    } catch {
+        return errorResponse('修改密码失败');
+    }
 });
 
-Router.register('GET', '/init', async (req, env) => {
-    const db = await getDb(env);
-
-    const existingProjects = await db.prepare('SELECT COUNT(*) as count FROM projects').first();
-    if (existingProjects.count > 0) {
+// ==========================================
+// 初始化示例数据
+// ==========================================
+Router.register('POST', '/init', async (req, env) => {
+    const existingProjects = await kvGetJson(env, KV_KEYS.PROJECTS, []);
+    if (existingProjects.length > 0) {
         return jsonResponse({ message: 'Database already initialized' });
     }
 
@@ -76,512 +216,441 @@ Router.register('GET', '/init', async (req, env) => {
         { customerNo: '20260003', name: '深圳智能制造企业', accounts: ['6222021100012345681', '6222021100012345682'], type: 'enterprise', contact: '王总', phone: '13800138002', address: '深圳市南山区科技园南区高新南七道' },
         { customerNo: '20260004', name: '广州物流运输公司', accounts: ['6222021100012345683'], type: 'enterprise', contact: '刘总', phone: '13800138003', address: '广州市天河区珠江新城花城大道' },
         { customerNo: '20260005', name: '杭州电子商务有限公司', accounts: ['6222021100012345684', '6222021100012345685'], type: 'enterprise', contact: '陈总', phone: '13800138004', address: '杭州市滨江区网商路599号' },
-        { customerNo: '20260006', name: '成都软件开发中心', accounts: ['6222021100012345686'], type: 'enterprise', contact: '赵总', phone: '13800138005', address: '成都市高新区天府大道中段666号' },
-        { customerNo: '20260007', name: '武汉新能源科技集团', accounts: ['6222021100012345687', '6222021100012345688'], type: 'enterprise', contact: '孙总', phone: '13800138006', address: '武汉市光谷大道77号光谷金融港' },
-        { customerNo: '20260008', name: '南京制造业集团', accounts: ['6222021100012345689'], type: 'enterprise', contact: '周总', phone: '13800138007', address: '南京市江宁区将军大道100号' },
-        { customerNo: '20260009', name: '西安高新材料公司', accounts: ['6222021100012345690'], type: 'enterprise', contact: '吴总', phone: '13800138008', address: '西安市高新区科技二路65号' },
-        { customerNo: '20260010', name: '重庆文化旅游投资', accounts: ['6222021100012345691', '6222021100012345692'], type: 'enterprise', contact: '郑总', phone: '13800138009', address: '重庆市渝中区解放碑步行街88号' },
-        { customerNo: '20260011', name: '天津港口物流集团', accounts: ['6222021100012345693'], type: 'enterprise', contact: '冯总', phone: '13800138010', address: '天津市滨海新区港口一路88号' },
-        { customerNo: '20260012', name: '苏州工业园区发展', accounts: ['6222021100012345694'], type: 'enterprise', contact: '陈总', phone: '13800138011', address: '苏州市工业园区星湖街328号' },
-        { customerNo: '20260013', name: '青岛海洋工程集团', accounts: ['6222021100012345695', '6222021100012345696'], type: 'enterprise', contact: '褚总', phone: '13800138012', address: '青岛市黄岛区港口路888号' },
-        { customerNo: '20260014', name: '大连船舶重工公司', accounts: ['6222021100012345697'], type: 'enterprise', contact: '卫总', phone: '13800138013', address: '大连市甘井子区大连湾街168号' },
-        { customerNo: '20260015', name: '长沙智能装备制造', accounts: ['6222021100012345698'], type: 'enterprise', contact: '蒋总', phone: '13800138014', address: '长沙市高新区麓谷大道668号' },
-        { customerNo: '20260016', name: '张三', accounts: ['6222021100012345699'], type: 'personal', phone: '13900139000', address: '北京市海淀区中关村大街1号' },
-        { customerNo: '20260017', name: '李四', accounts: ['6222021100012345700', '6222021100012345701'], type: 'personal', phone: '13900139001', address: '上海市静安区南京西路1788号' },
-        { customerNo: '20260018', name: '王五', accounts: ['6222021100012345702'], type: 'personal', phone: '13900139002', address: '深圳市福田区深南大道10088号' },
-        { customerNo: '20260019', name: '赵六', accounts: ['6222021100012345703'], type: 'personal', phone: '13900139003', address: '广州市天河区天河路385号' },
-        { customerNo: '20260020', name: '钱七', accounts: ['6222021100012345704', '6222021100012345705'], type: 'personal', phone: '13900139004', address: '杭州市西湖区文二路388号' },
+        { customerNo: '20260016', name: '张三', accounts: ['6222021100012345699'], type: 'personal', contact: '张三', phone: '13900139000', address: '北京市海淀区中关村大街1号' },
+        { customerNo: '20260017', name: '李四', accounts: ['6222021100012345700'], type: 'personal', contact: '李四', phone: '13900139001', address: '上海市静安区南京西路1788号' },
     ];
 
-    for (const c of sampleCustomers) {
-        await db.prepare(
-            'INSERT INTO customers (customerNo, name, accounts, type, contact, phone, address) VALUES (?, ?, ?, ?, ?, ?, ?)'
-        ).bind(c.customerNo, c.name, JSON.stringify(c.accounts), c.type, c.contact || '', c.phone, c.address).run();
-    }
-
-    const sampleProjects = [];
-    const customers = ['北京创新科技有限公司', '上海国际贸易集团', '深圳智能制造企业', '广州物流运输公司', '杭州电子商务有限公司', '成都软件开发中心', '武汉新能源科技集团', '南京制造业集团', '西安高新材料公司', '重庆文化旅游投资', '天津港口物流集团', '苏州工业园区发展', '青岛海洋工程集团', '大连船舶重工公司', '长沙智能装备制造', '张三', '李四', '王五', '赵六', '钱七'];
     const statuses = ['pending', 'processing', 'completed', 'rejected'];
     const stages = ['pre', 'mid', 'post'];
     const urgencies = ['normal', 'urgent', 'very_urgent'];
-    const projectNames = ['流动资金贷款', '项目贷款', '设备采购贷款', '技术改造贷款', '扩建项目贷款', '研发项目贷款', '并购贷款', '周转贷款', '供应链金融', '信用贷款', '抵押贷款', '担保贷款', '质押贷款', '循环贷款', '固定资产贷款', '经营性贷款', '项目融资', '过桥贷款', '并购融资', '出口信贷'];
+    const projectNames = ['流动资金贷款', '项目贷款', '设备采购贷款', '技术改造贷款', '研发项目贷款', '供应链金融', '信用贷款'];
 
-    for (let i = 0; i < 30; i++) {
-        const status = statuses[Math.floor(Math.random() * statuses.length)];
-        const stage = status === 'completed' ? 'post' : stages[Math.floor(Math.random() * 3)];
-        const amount = Math.floor(Math.random() * 15000000) + 500000;
-        const createdAt = new Date(Date.now() - Math.random() * 180 * 24 * 60 * 60 * 1000).toISOString();
-        const customerName = customers[i % customers.length];
-        const customerNo = `20260${String(1 + (i % 20)).padStart(3, '0')}`;
-        const postLoanTaskDates = [
-            new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-            new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-            new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-        ];
-
+    const sampleProjects = Array.from({ length: 12 }, (_, i) => {
+        const cust = sampleCustomers[i % sampleCustomers.length];
+        const status = statuses[i % statuses.length];
+        const stage = status === 'completed' ? 'post' : stages[i % 3];
+        const createdAt = new Date(Date.now() - (i * 12 + 5) * 24 * 60 * 60 * 1000).toISOString();
         const stageProgress = { pre: 0, mid: 0, post: 0 };
-        if (stage === 'pre') stageProgress.pre = Math.floor(Math.random() * 100);
-        else if (stage === 'mid') { stageProgress.pre = 100; stageProgress.mid = Math.floor(Math.random() * 100); }
-        else { stageProgress.pre = 100; stageProgress.mid = 100; stageProgress.post = Math.floor(Math.random() * 100); }
+        if (stage === 'pre') stageProgress.pre = 40;
+        else if (stage === 'mid') { stageProgress.pre = 100; stageProgress.mid = 50; }
+        else { stageProgress.pre = 100; stageProgress.mid = 100; stageProgress.post = status === 'completed' ? 100 : 30; }
 
-        const project = {
+        return {
             id: `PRJ${String(2026001 + i).padStart(6, '0')}`,
-            name: `${projectNames[i % projectNames.length]}-${customerName}`,
-            customerIds: [customerNo],
-            customerNames: [customerName],
-            customerType: i % 3 === 0 ? 'enterprise' : 'personal',
-            amount,
-            term: [3, 6, 12, 24, 36][Math.floor(Math.random() * 5)],
-            rate: (Math.random() * 3 + 3.5).toFixed(2),
-            guaranteeType: ['credit', 'mortgage', 'pledge', 'guarantee'][Math.floor(Math.random() * 4)],
+            name: `${projectNames[i % projectNames.length]}-${cust.name}`,
+            customerIds: [cust.customerNo],
+            customerNames: [cust.name],
+            customerType: cust.type,
+            amount: (i + 2) * 1000000,
+            term: [6, 12, 24, 36][i % 4],
+            rate: (3.8 + (i % 5) * 0.25).toFixed(2),
+            guaranteeType: ['credit', 'mortgage', 'pledge', 'guarantee'][i % 4],
             status,
             stage,
-            urgency: urgencies[Math.floor(Math.random() * 3)],
+            urgency: urgencies[i % 3],
             stageProgress,
             remark: '',
             createdAt,
-            endDate: status === 'completed' ? new Date(Date.now() - Math.random() * 30 * 24 * 60 * 60 * 1000).toISOString() : null,
-            drawDate: stage === 'mid' || stage === 'post' ? new Date(new Date(createdAt).getTime() + 15 * 24 * 60 * 60 * 1000).toISOString().split('T')[0] : '',
-            postLoanTaskDates,
+            endDate: status === 'completed' ? new Date().toISOString() : null,
+            drawDate: stage !== 'pre' ? createdAt.split('T')[0] : '',
+            postLoanTaskDates: [
+                new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+            ],
             tasks: [],
+            attachments: [],
         };
-
-        sampleProjects.push(project);
-    }
-
-    for (const p of sampleProjects) {
-        await db.prepare(
-            'INSERT INTO projects (id, name, customerIds, customerNames, customerType, amount, term, rate, guaranteeType, status, stage, urgency, stageProgress, remark, createdAt, endDate, drawDate, postLoanTaskDates, tasks, customerNo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ).bind(
-            p.id, p.name, JSON.stringify(p.customerIds), JSON.stringify(p.customerNames), p.customerType,
-            p.amount, p.term, p.rate, p.guaranteeType, p.status, p.stage, p.urgency,
-            JSON.stringify(p.stageProgress), p.remark, p.createdAt, p.endDate, p.drawDate,
-            JSON.stringify(p.postLoanTaskDates), JSON.stringify(p.tasks), p.customerIds[0]
-        ).run();
-    }
+    });
 
     const sampleDeposits = [
         { id: 'D001', customerId: '20260001', customerName: '北京创新科技有限公司', amount: 5000000, type: '定期', productName: '定期存款A款', date: '2025-01-15', rate: 2.1, ftpRate: 1.5, maturityDate: '2026-01-15' },
         { id: 'D002', customerId: '20260002', customerName: '上海国际贸易集团', amount: 8000000, type: '活期', productName: '活期结算账户', date: '2025-02-20', rate: 0.35, ftpRate: 0.2, maturityDate: '' },
         { id: 'D003', customerId: '20260003', customerName: '深圳智能制造企业', amount: 3000000, type: '定期', productName: '定期存款B款', date: '2025-03-10', rate: 2.25, ftpRate: 1.6, maturityDate: '2026-03-10' },
-        { id: 'D004', customerId: '20260004', customerName: '广州物流运输公司', amount: 2000000, type: '活期', productName: '活期结算账户', date: '2025-03-25', rate: 0.35, ftpRate: 0.2, maturityDate: '' },
-        { id: 'D005', customerId: '20260005', customerName: '杭州电子商务有限公司', amount: 6000000, type: '定期', productName: '定期存款A款', date: '2025-04-05', rate: 2.15, ftpRate: 1.5, maturityDate: '2026-04-05' },
-        { id: 'D006', customerId: '20260001', customerName: '北京创新科技有限公司', amount: 1500000, type: '活期', productName: '活期结算账户', date: '2025-04-18', rate: 0.35, ftpRate: 0.2, maturityDate: '' },
-        { id: 'D007', customerId: '20260016', customerName: '张三', amount: 500000, type: '定期', productName: '定期存款B款', date: '2025-05-01', rate: 2.3, ftpRate: 1.65, maturityDate: '2026-05-01' },
-        { id: 'D008', customerId: '20260017', customerName: '李四', amount: 300000, type: '活期', productName: '活期结算账户', date: '2025-05-10', rate: 0.35, ftpRate: 0.2, maturityDate: '' },
-        { id: 'D009', customerId: '20260006', customerName: '成都软件开发中心', amount: 4500000, type: '定期', productName: '定期存款C款', date: '2025-06-01', rate: 2.2, ftpRate: 1.55, maturityDate: '2026-06-01' },
-        { id: 'D010', customerId: '20260007', customerName: '武汉新能源科技集团', amount: 12000000, type: '活期', productName: '活期结算账户', date: '2025-06-15', rate: 0.35, ftpRate: 0.2, maturityDate: '' },
     ];
-
-    for (const d of sampleDeposits) {
-        await db.prepare(
-            'INSERT INTO deposits (id, customerId, customerName, productName, type, amount, rate, ftpRate, date, maturityDate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ).bind(d.id, d.customerId, d.customerName, d.productName, d.type, d.amount, d.rate, d.ftpRate, d.date, d.maturityDate).run();
-    }
 
     const today = new Date();
     const sampleTasks = [
-        { id: 'T001', title: '客户尽职调查', customerNo: '20260001', dueDate: new Date(today.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], completed: 0 },
-        { id: 'T002', title: '资料收集与核实', customerNo: '20260001', dueDate: new Date(today.getTime() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], completed: 0 },
-        { id: 'T003', title: '信用评估报告', customerNo: '20260002', dueDate: new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], completed: 0 },
-        { id: 'T004', title: '实地考察', customerNo: '20260003', dueDate: new Date(today.getTime() + 10 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], completed: 0 },
-        { id: 'T005', title: '初审评估', customerNo: '20260002', dueDate: new Date(today.getTime() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], completed: 1 },
+        { id: 'T001', title: '客户尽职调查', customerNo: '20260001', dueDate: new Date(today.getTime() + 3 * 86400000).toISOString().split('T')[0], completed: false },
+        { id: 'T002', title: '资料收集与核实', customerNo: '20260001', dueDate: new Date(today.getTime() + 5 * 86400000).toISOString().split('T')[0], completed: false },
+        { id: 'T003', title: '信用评估报告', customerNo: '20260002', dueDate: new Date(today.getTime() - 2 * 86400000).toISOString().split('T')[0], completed: false },
     ];
 
-    for (const t of sampleTasks) {
-        await db.prepare(
-            'INSERT INTO tasks (id, title, customerNo, dueDate, completed) VALUES (?, ?, ?, ?, ?)'
-        ).bind(t.id, t.title, t.customerNo, t.dueDate, t.completed).run();
-    }
+    await Promise.all([
+        kvPutJson(env, KV_KEYS.CUSTOMERS, sampleCustomers),
+        kvPutJson(env, KV_KEYS.PROJECTS, sampleProjects),
+        kvPutJson(env, KV_KEYS.DEPOSITS, sampleDeposits),
+        kvPutJson(env, KV_KEYS.TASKS, sampleTasks),
+    ]);
 
-    const defaultOptions = {
-        stages: [
-            { value: 'pre', label: '贷前调查' },
-            { value: 'mid', label: '贷中审批' },
-            { value: 'post', label: '贷后管理' }
-        ],
-        statuses: [
-            { value: 'pending', label: '待处理' },
-            { value: 'processing', label: '审批中' },
-            { value: 'completed', label: '已完成' },
-            { value: 'rejected', label: '已拒绝' }
-        ],
-        terms: [
-            { value: '3', label: '3个月' },
-            { value: '6', label: '6个月' },
-            { value: '12', label: '12个月' },
-            { value: '24', label: '24个月' },
-            { value: '36', label: '36个月' }
-        ],
-        guaranteeTypes: [
-            { value: 'credit', label: '信用贷款' },
-            { value: 'mortgage', label: '抵押贷款' },
-            { value: 'pledge', label: '质押贷款' },
-            { value: 'guarantee', label: '担保贷款' }
-        ],
-        urgencies: [
-            { value: 'normal', label: '普通' },
-            { value: 'urgent', label: '紧急' },
-            { value: 'very_urgent', label: '非常紧急' }
-        ]
-    };
-
-    for (const [key, value] of Object.entries(defaultOptions)) {
-        await db.prepare('INSERT INTO options (key, value) VALUES (?, ?)').bind(key, JSON.stringify(value)).run();
-    }
-
-    return jsonResponse({ message: 'Database initialized with sample data' });
+    return jsonResponse({ message: 'KV database initialized with sample data' });
 });
 
-Router.register('POST', '/auth/login', async (req, env) => {
-    try {
-        const { password } = await req.json();
-        const storedPassword = env.API_PASSWORD || 'admin123';
-
-        if (password === storedPassword) {
-            return jsonResponse({ success: true, token: 'authenticated' });
-        }
-        return errorResponse('Invalid password', 401);
-    } catch {
-        return errorResponse('Invalid request');
-    }
-});
-
+// ==========================================
+// 选项与系统设置接口
+// ==========================================
 Router.register('GET', '/options', async (req, env) => {
-    const db = await getDb(env);
-    const result = await db.prepare('SELECT key, value FROM options').all();
-    const options = {};
-    for (const row of result.results) {
-        options[row.key] = parseJsonField(row.value);
-    }
+    const options = await kvGetJson(env, KV_KEYS.OPTIONS, {});
     return jsonResponse(options);
 });
 
 Router.register('PUT', '/options', async (req, env) => {
     try {
         const { key, value } = await req.json();
-        if (!key || !value) {
+        if (!key || value === undefined) {
             return errorResponse('Missing key or value');
         }
-        const db = await getDb(env);
-        await db.prepare('INSERT OR REPLACE INTO options (key, value) VALUES (?, ?)').bind(key, stringifyField(value)).run();
+        const options = await kvGetJson(env, KV_KEYS.OPTIONS, {});
+        options[key] = value;
+        await kvPutJson(env, KV_KEYS.OPTIONS, options);
         return jsonResponse({ success: true });
     } catch {
         return errorResponse('Invalid request');
     }
 });
 
-Router.register('GET', '/projects', async (req, env) => {
-    const db = await getDb(env);
-    const url = new URL(req.url);
+Router.register('GET', '/settings', async (req, env) => {
+    const settings = await kvGetJson(env, KV_KEYS.SYSTEM_SETTINGS, {
+        defaultRate: 4.35,
+        defaultTerm: '12',
+        defaultGuaranteeType: 'credit',
+    });
+    return jsonResponse(settings);
+});
+
+Router.register('PUT', '/settings', async (req, env) => {
+    try {
+        const settings = await req.json();
+        await kvPutJson(env, KV_KEYS.SYSTEM_SETTINGS, settings);
+        return jsonResponse({ success: true });
+    } catch {
+        return errorResponse('Invalid request');
+    }
+});
+
+// ==========================================
+// 项目管理接口
+// ==========================================
+Router.register('GET', '/projects', async (req, env, url) => {
+    let projects = await kvGetJson(env, KV_KEYS.PROJECTS, []);
     const status = url.searchParams.get('status');
     const stage = url.searchParams.get('stage');
-
-    let query = 'SELECT * FROM projects WHERE 1=1';
-    const bindings = [];
-
-    if (status) {
-        query += ' AND status = ?';
-        bindings.push(status);
-    }
-    if (stage) {
-        query += ' AND stage = ?';
-        bindings.push(stage);
-    }
-
-    query += ' ORDER BY createdAt DESC';
-    const result = await db.prepare(query).bind(...bindings).all();
-
-    const projects = result.results.map(row => ({
-        ...row,
-        customerIds: parseJsonField(row.customerIds),
-        customerNames: parseJsonField(row.customerNames),
-        stageProgress: parseJsonField(row.stageProgress),
-        postLoanTaskDates: parseJsonField(row.postLoanTaskDates),
-        tasks: parseJsonField(row.tasks),
-    }));
-
+    if (status) projects = projects.filter(p => p.status === status);
+    if (stage) projects = projects.filter(p => p.stage === stage);
+    projects.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     return jsonResponse(projects);
 });
 
 Router.register('POST', '/projects', async (req, env) => {
     try {
         const project = await req.json();
-        const db = await getDb(env);
-
-        await db.prepare(`
-            INSERT INTO projects (id, name, customerIds, customerNames, customerType, amount, term, rate, guaranteeType, status, stage, urgency, stageProgress, remark, createdAt, endDate, drawDate, postLoanTaskDates, tasks, customerNo)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).bind(
-            project.id, project.name, stringifyField(project.customerIds), stringifyField(project.customerNames),
-            project.customerType, project.amount, project.term, project.rate, project.guaranteeType,
-            project.status, project.stage, project.urgency, stringifyField(project.stageProgress),
-            project.remark || '', project.createdAt, project.endDate, project.drawDate,
-            stringifyField(project.postLoanTaskDates), stringifyField(project.tasks), project.customerIds?.[0] || ''
-        ).run();
-
-        return jsonResponse({ success: true, id: project.id });
+        if (!project.id || !project.name) {
+            return errorResponse('项目编号和名称不能为空');
+        }
+        const projects = await kvGetJson(env, KV_KEYS.PROJECTS, []);
+        if (projects.some(p => p.id === project.id)) {
+            return errorResponse('项目编号已存在', 409);
+        }
+        const normalized = {
+            ...project,
+            customerType: project.customerType || 'enterprise',
+            attachments: project.attachments || [],
+            tasks: project.tasks || [],
+        };
+        projects.unshift(normalized);
+        await kvPutJson(env, KV_KEYS.PROJECTS, projects);
+        return jsonResponse({ success: true, id: normalized.id });
     } catch (e) {
-        return errorResponse('Failed to create project: ' + e.message);
+        return errorResponse('创建项目失败: ' + e.message);
     }
 });
 
 Router.register('PUT', '/projects/:id', async (req, env, url) => {
     try {
-        const id = url.pathname.split('/').pop();
+        const id = url.params.id;
         const project = await req.json();
-        const db = await getDb(env);
+        const projects = await kvGetJson(env, KV_KEYS.PROJECTS, []);
+        const idx = projects.findIndex(p => p.id === id);
+        if (idx === -1) return errorResponse('项目不存在', 404);
 
-        await db.prepare(`
-            UPDATE projects SET name = ?, customerIds = ?, customerNames = ?, customerType = ?, amount = ?, term = ?, rate = ?, guaranteeType = ?, status = ?, stage = ?, urgency = ?, stageProgress = ?, remark = ?, createdAt = ?, endDate = ?, drawDate = ?, postLoanTaskDates = ?, tasks = ?, customerNo = ?
-            WHERE id = ?
-        `).bind(
-            project.name, stringifyField(project.customerIds), stringifyField(project.customerNames),
-            project.customerType, project.amount, project.term, project.rate, project.guaranteeType,
-            project.status, project.stage, project.urgency, stringifyField(project.stageProgress),
-            project.remark || '', project.createdAt, project.endDate, project.drawDate,
-            stringifyField(project.postLoanTaskDates), stringifyField(project.tasks), project.customerIds?.[0] || '', id
-        ).run();
-
+        projects[idx] = {
+            ...projects[idx],
+            ...project,
+            id,
+        };
+        await kvPutJson(env, KV_KEYS.PROJECTS, projects);
         return jsonResponse({ success: true });
     } catch (e) {
-        return errorResponse('Failed to update project: ' + e.message);
+        return errorResponse('更新项目失败: ' + e.message);
     }
 });
 
 Router.register('DELETE', '/projects/:id', async (req, env, url) => {
-    try {
-        const id = url.pathname.split('/').pop();
-        const db = await getDb(env);
-        await db.prepare('DELETE FROM projects WHERE id = ?').bind(id).run();
-        return jsonResponse({ success: true });
-    } catch {
-        return errorResponse('Failed to delete project');
-    }
+    const id = url.params.id;
+    const projects = await kvGetJson(env, KV_KEYS.PROJECTS, []);
+    const filtered = projects.filter(p => p.id !== id);
+    await kvPutJson(env, KV_KEYS.PROJECTS, filtered);
+    return jsonResponse({ success: true });
 });
 
+// ==========================================
+// 客户管理接口
+// ==========================================
 Router.register('GET', '/customers', async (req, env) => {
-    const db = await getDb(env);
-    const result = await db.prepare('SELECT * FROM customers ORDER BY customerNo').all();
-    const customers = result.results.map(row => ({
-        ...row,
-        accounts: parseJsonField(row.accounts),
-    }));
+    const customers = await kvGetJson(env, KV_KEYS.CUSTOMERS, []);
+    customers.sort((a, b) => String(a.customerNo).localeCompare(String(b.customerNo)));
     return jsonResponse(customers);
 });
 
 Router.register('POST', '/customers', async (req, env) => {
     try {
         const customer = await req.json();
-        const db = await getDb(env);
-
-        await db.prepare(`
-            INSERT INTO customers (customerNo, name, accounts, type, contact, phone, address)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        `).bind(
-            customer.customerNo, customer.name, stringifyField(customer.accounts || []),
-            customer.type, customer.contact || '', customer.phone || '', customer.address || ''
-        ).run();
-
+        if (!customer.customerNo || !customer.name) {
+            return errorResponse('客户号和客户名称不能为空');
+        }
+        const customers = await kvGetJson(env, KV_KEYS.CUSTOMERS, []);
+        if (customers.some(c => c.customerNo === customer.customerNo)) {
+            return errorResponse('客户号已存在', 409);
+        }
+        customers.push(customer);
+        await kvPutJson(env, KV_KEYS.CUSTOMERS, customers);
         return jsonResponse({ success: true, customerNo: customer.customerNo });
     } catch (e) {
-        return errorResponse('Failed to create customer: ' + e.message);
+        return errorResponse('创建客户失败: ' + e.message);
     }
 });
 
 Router.register('PUT', '/customers/:customerNo', async (req, env, url) => {
     try {
-        const customerNo = url.pathname.split('/').pop();
+        const customerNo = url.params.customerNo;
         const customer = await req.json();
-        const db = await getDb(env);
-
-        await db.prepare(`
-            UPDATE customers SET name = ?, accounts = ?, type = ?, contact = ?, phone = ?, address = ?
-            WHERE customerNo = ?
-        `).bind(
-            customer.name, stringifyField(customer.accounts || []),
-            customer.type, customer.contact || '', customer.phone || '', customer.address || '', customerNo
-        ).run();
-
+        const customers = await kvGetJson(env, KV_KEYS.CUSTOMERS, []);
+        const idx = customers.findIndex(c => c.customerNo === customerNo);
+        if (idx === -1) return errorResponse('客户不存在', 404);
+        customers[idx] = { ...customers[idx], ...customer, customerNo };
+        await kvPutJson(env, KV_KEYS.CUSTOMERS, customers);
         return jsonResponse({ success: true });
     } catch (e) {
-        return errorResponse('Failed to update customer: ' + e.message);
+        return errorResponse('更新客户失败: ' + e.message);
     }
 });
 
 Router.register('DELETE', '/customers/:customerNo', async (req, env, url) => {
-    try {
-        const customerNo = url.pathname.split('/').pop();
-        const db = await getDb(env);
-        await db.prepare('DELETE FROM customers WHERE customerNo = ?').bind(customerNo).run();
-        return jsonResponse({ success: true });
-    } catch {
-        return errorResponse('Failed to delete customer');
-    }
+    const customerNo = url.params.customerNo;
+    const customers = await kvGetJson(env, KV_KEYS.CUSTOMERS, []);
+    await kvPutJson(env, KV_KEYS.CUSTOMERS, customers.filter(c => c.customerNo !== customerNo));
+    return jsonResponse({ success: true });
 });
 
+// ==========================================
+// 存款管理接口
+// ==========================================
 Router.register('GET', '/deposits', async (req, env) => {
-    const db = await getDb(env);
-    const result = await db.prepare('SELECT * FROM deposits ORDER BY date DESC').all();
-    return jsonResponse(result.results);
+    const deposits = await kvGetJson(env, KV_KEYS.DEPOSITS, []);
+    deposits.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+    return jsonResponse(deposits);
 });
 
 Router.register('POST', '/deposits', async (req, env) => {
     try {
         const deposit = await req.json();
-        const db = await getDb(env);
-
-        await db.prepare(`
-            INSERT INTO deposits (id, customerId, customerName, productName, type, amount, rate, ftpRate, date, maturityDate)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).bind(
-            deposit.id, deposit.customerId, deposit.customerName, deposit.productName || '',
-            deposit.type, deposit.amount, deposit.rate || 0, deposit.ftpRate || 0,
-            deposit.date, deposit.maturityDate || ''
-        ).run();
-
+        if (!deposit.id || !deposit.customerId) {
+            return errorResponse('存款编号和客户不能为空');
+        }
+        const deposits = await kvGetJson(env, KV_KEYS.DEPOSITS, []);
+        if (deposits.some(d => d.id === deposit.id)) {
+            return errorResponse('存款编号已存在', 409);
+        }
+        deposits.push(deposit);
+        await kvPutJson(env, KV_KEYS.DEPOSITS, deposits);
         return jsonResponse({ success: true, id: deposit.id });
     } catch (e) {
-        return errorResponse('Failed to create deposit: ' + e.message);
+        return errorResponse('创建存款失败: ' + e.message);
     }
 });
 
 Router.register('PUT', '/deposits/:id', async (req, env, url) => {
     try {
-        const id = url.pathname.split('/').pop();
+        const id = url.params.id;
         const deposit = await req.json();
-        const db = await getDb(env);
-
-        await db.prepare(`
-            UPDATE deposits SET customerId = ?, customerName = ?, productName = ?, type = ?, amount = ?, rate = ?, ftpRate = ?, date = ?, maturityDate = ?
-            WHERE id = ?
-        `).bind(
-            deposit.customerId, deposit.customerName, deposit.productName || '',
-            deposit.type, deposit.amount, deposit.rate || 0, deposit.ftpRate || 0,
-            deposit.date, deposit.maturityDate || '', id
-        ).run();
-
+        const deposits = await kvGetJson(env, KV_KEYS.DEPOSITS, []);
+        const idx = deposits.findIndex(d => d.id === id);
+        if (idx === -1) return errorResponse('存款记录不存在', 404);
+        deposits[idx] = { ...deposits[idx], ...deposit, id };
+        await kvPutJson(env, KV_KEYS.DEPOSITS, deposits);
         return jsonResponse({ success: true });
     } catch (e) {
-        return errorResponse('Failed to update deposit: ' + e.message);
+        return errorResponse('更新存款失败: ' + e.message);
     }
 });
 
 Router.register('DELETE', '/deposits/:id', async (req, env, url) => {
-    try {
-        const id = url.pathname.split('/').pop();
-        const db = await getDb(env);
-        await db.prepare('DELETE FROM deposits WHERE id = ?').bind(id).run();
-        return jsonResponse({ success: true });
-    } catch {
-        return errorResponse('Failed to delete deposit');
-    }
+    const id = url.params.id;
+    const deposits = await kvGetJson(env, KV_KEYS.DEPOSITS, []);
+    await kvPutJson(env, KV_KEYS.DEPOSITS, deposits.filter(d => d.id !== id));
+    return jsonResponse({ success: true });
 });
 
-Router.register('GET', '/tasks', async (req, env) => {
-    const db = await getDb(env);
-    const url = new URL(req.url);
+// ==========================================
+// 待办任务接口
+// ==========================================
+Router.register('GET', '/tasks', async (req, env, url) => {
+    let tasks = await kvGetJson(env, KV_KEYS.TASKS, []);
     const customerNo = url.searchParams.get('customerNo');
     const completed = url.searchParams.get('completed');
-
-    let query = 'SELECT * FROM tasks WHERE 1=1';
-    const bindings = [];
-
-    if (customerNo) {
-        query += ' AND customerNo = ?';
-        bindings.push(customerNo);
-    }
-    if (completed !== null) {
-        query += ' AND completed = ?';
-        bindings.push(completed === 'true' ? 1 : 0);
-    }
-
-    query += ' ORDER BY dueDate ASC';
-    const result = await db.prepare(query).bind(...bindings).all();
-
-    const tasks = result.results.map(row => ({
-        ...row,
-        completed: row.completed === 1,
-    }));
-
+    if (customerNo) tasks = tasks.filter(t => t.customerNo === customerNo);
+    if (completed !== null) tasks = tasks.filter(t => t.completed === (completed === 'true'));
+    tasks.sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
     return jsonResponse(tasks);
 });
 
 Router.register('POST', '/tasks', async (req, env) => {
     try {
         const task = await req.json();
-        const db = await getDb(env);
-
-        await db.prepare(`
-            INSERT INTO tasks (id, title, customerNo, dueDate, completed)
-            VALUES (?, ?, ?, ?, ?)
-        `).bind(
-            task.id, task.title, task.customerNo || '', task.dueDate || '', task.completed ? 1 : 0
-        ).run();
-
+        if (!task.id || !task.title) return errorResponse('任务编号和标题不能为空');
+        const tasks = await kvGetJson(env, KV_KEYS.TASKS, []);
+        tasks.push({ ...task, completed: !!task.completed });
+        await kvPutJson(env, KV_KEYS.TASKS, tasks);
         return jsonResponse({ success: true, id: task.id });
     } catch (e) {
-        return errorResponse('Failed to create task: ' + e.message);
+        return errorResponse('创建任务失败: ' + e.message);
     }
 });
 
 Router.register('PUT', '/tasks/:id', async (req, env, url) => {
     try {
-        const id = url.pathname.split('/').pop();
+        const id = url.params.id;
         const task = await req.json();
-        const db = await getDb(env);
-
-        await db.prepare(`
-            UPDATE tasks SET title = ?, customerNo = ?, dueDate = ?, completed = ?
-            WHERE id = ?
-        `).bind(
-            task.title, task.customerNo || '', task.dueDate || '', task.completed ? 1 : 0, id
-        ).run();
-
+        const tasks = await kvGetJson(env, KV_KEYS.TASKS, []);
+        const idx = tasks.findIndex(t => t.id === id);
+        if (idx === -1) return errorResponse('任务不存在', 404);
+        tasks[idx] = { ...tasks[idx], ...task, id };
+        await kvPutJson(env, KV_KEYS.TASKS, tasks);
         return jsonResponse({ success: true });
     } catch (e) {
-        return errorResponse('Failed to update task: ' + e.message);
+        return errorResponse('更新任务失败: ' + e.message);
     }
 });
 
 Router.register('DELETE', '/tasks/:id', async (req, env, url) => {
-    try {
-        const id = url.pathname.split('/').pop();
-        const db = await getDb(env);
-        await db.prepare('DELETE FROM tasks WHERE id = ?').bind(id).run();
-        return jsonResponse({ success: true });
-    } catch {
-        return errorResponse('Failed to delete task');
-    }
+    const id = url.params.id;
+    const tasks = await kvGetJson(env, KV_KEYS.TASKS, []);
+    await kvPutJson(env, KV_KEYS.TASKS, tasks.filter(t => t.id !== id));
+    return jsonResponse({ success: true });
 });
 
 Router.register('PUT', '/tasks/:id/toggle', async (req, env, url) => {
-    try {
-        const id = url.pathname.split('/').pop();
-        const db = await getDb(env);
+    const id = url.params.id;
+    const tasks = await kvGetJson(env, KV_KEYS.TASKS, []);
+    const idx = tasks.findIndex(t => t.id === id);
+    if (idx === -1) return errorResponse('Task not found', 404);
+    tasks[idx].completed = !tasks[idx].completed;
+    await kvPutJson(env, KV_KEYS.TASKS, tasks);
+    return jsonResponse({ success: true, completed: tasks[idx].completed });
+});
 
-        const task = await db.prepare('SELECT completed FROM tasks WHERE id = ?').bind(id).first();
-        if (!task) {
-            return errorResponse('Task not found', 404);
+// ==========================================
+// 批量清空数据接口
+// ==========================================
+Router.register('POST', '/data/clear', async (req, env) => {
+    await Promise.all([
+        kvPutJson(env, KV_KEYS.PROJECTS, []),
+        kvPutJson(env, KV_KEYS.CUSTOMERS, []),
+        kvPutJson(env, KV_KEYS.DEPOSITS, []),
+        kvPutJson(env, KV_KEYS.TASKS, []),
+    ]);
+    return jsonResponse({ success: true });
+});
+
+// ==========================================
+// R2 附件存储接口
+// ==========================================
+Router.register('POST', '/files/upload', async (req, env) => {
+    try {
+        if (!env.R2) {
+            return errorResponse('R2 存储未绑定，请检查 wrangler.toml 配置', 500);
+        }
+        const formData = await req.formData();
+        const file = formData.get('file');
+        const projectId = formData.get('projectId') || 'common';
+        if (!file || typeof file === 'string') {
+            return errorResponse('请选择要上传的文件');
+        }
+        const safeName = file.name.replace(/[^\w.\-\u4e00-\u9fa5]/g, '_');
+        const key = `projects/${projectId}/${Date.now()}_${safeName}`;
+        await env.R2.put(key, file.stream(), {
+            httpMetadata: { contentType: file.type || 'application/octet-stream' },
+            customMetadata: { originalName: encodeURIComponent(file.name), projectId },
+        });
+
+        const fileInfo = {
+            key,
+            name: file.name,
+            size: file.size,
+            type: file.type || 'application/octet-stream',
+            uploadedAt: new Date().toISOString(),
+        };
+
+        // 如果关联了项目，同步写入项目的 attachments 列表
+        if (projectId !== 'common') {
+            const projects = await kvGetJson(env, KV_KEYS.PROJECTS, []);
+            const idx = projects.findIndex(p => p.id === projectId);
+            if (idx !== -1) {
+                projects[idx].attachments = projects[idx].attachments || [];
+                projects[idx].attachments.push(fileInfo);
+                await kvPutJson(env, KV_KEYS.PROJECTS, projects);
+            }
         }
 
-        await db.prepare('UPDATE tasks SET completed = ? WHERE id = ?').bind(task.completed ? 0 : 1, id).run();
-        return jsonResponse({ success: true, completed: !task.completed });
-    } catch {
-        return errorResponse('Failed to toggle task');
+        return jsonResponse({ success: true, file: fileInfo });
+    } catch (e) {
+        return errorResponse('文件上传失败: ' + e.message, 500);
     }
 });
 
-async function handleRequest(request, env) {
-    if (request.method === 'OPTIONS') {
-        return new Response(null, { headers: corsHeaders });
+Router.register('GET', '/files/:key', async (req, env, url) => {
+    if (!env.R2) return errorResponse('R2 存储未绑定', 500);
+    const key = url.params.key;
+    const object = await env.R2.get(key);
+    if (!object) return errorResponse('文件不存在', 404);
+
+    const headers = new Headers(corsHeaders);
+    object.writeHttpMetadata(headers);
+    const originalName = object.customMetadata?.originalName
+        ? decodeURIComponent(object.customMetadata.originalName)
+        : key.split('/').pop();
+    headers.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(originalName)}`);
+    return new Response(object.body, { headers });
+});
+
+Router.register('DELETE', '/files/:key', async (req, env, url) => {
+    if (!env.R2) return errorResponse('R2 存储未绑定', 500);
+    const key = url.params.key;
+    await env.R2.delete(key);
+
+    // 同步从关联项目中移除
+    const projects = await kvGetJson(env, KV_KEYS.PROJECTS, []);
+    let updated = false;
+    for (const p of projects) {
+        if (Array.isArray(p.attachments) && p.attachments.some(a => a.key === key)) {
+            p.attachments = p.attachments.filter(a => a.key !== key);
+            updated = true;
+        }
+    }
+    if (updated) {
+        await kvPutJson(env, KV_KEYS.PROJECTS, projects);
     }
 
-    return Router.handle(request, env);
-}
+    return jsonResponse({ success: true });
+});
 
+// ==========================================
+// Worker 入口
+// ==========================================
 export default {
-    fetch(request, env) {
-        return handleRequest(request, env);
+    async fetch(request, env) {
+        if (request.method === 'OPTIONS') {
+            return new Response(null, { headers: corsHeaders });
+        }
+        return Router.handle(request, env);
     }
 };

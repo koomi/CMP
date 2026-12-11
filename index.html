@@ -5,28 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>信贷项目管理平台</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏦</text></svg>">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
   <style>
     :root {
-      --primary: #1a365d;
-      --primary-light: #2c5282;
-      --secondary: #4a5568;
-      --accent: #38a169;
-      --warning: #dd6b20;
-      --danger: #e53e3e;
-      --bg: #f7fafc;
-      --card-bg: #ffffff;
-      --sidebar-bg: #1a202c;
-      --text: #2d3748;
-      --text-light: #718096;
-      --text-lighter: #a0aec0;
-      --border: #e2e8f0;
-      --shadow: 0 1px 3px rgba(0,0,0,0.12);
-      --shadow-lg: 0 4px 12px rgba(0,0,0,0.15);
+      --primary: #2563EB;
+      --primary-light: #1D4ED8;
+      --secondary: #475569;
+      --accent: #10B981;
+      --warning: #F59E0B;
+      --danger: #EF4444;
+      --bg: #F8FAFC;
+      --card-bg: #FFFFFF;
+      --sidebar-bg: #0F172A;
+      --text: #0F172A;
+      --text-light: #64748B;
+      --text-lighter: #94A3B8;
+      --border: #E2E8F0;
+      --shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-lg: 0 4px 16px -2px rgba(15, 23, 42, 0.08);
       --radius: 8px;
-      --radius-sm: 4px;
+      --radius-sm: 6px;
     }
 
     * {
@@ -36,11 +33,12 @@
     }
 
     body {
-      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-family: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.6;
       min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
     }
 
     .app {
@@ -49,15 +47,16 @@
     }
 
     .sidebar {
-      width: 260px;
+      width: 240px;
       background: var(--sidebar-bg);
-      color: #e2e8f0;
-      padding: 24px 0;
+      color: #E2E8F0;
+      padding: 20px 0;
       position: fixed;
       height: 100vh;
       overflow-y: auto;
       transition: transform 0.3s ease;
       z-index: 100;
+      border-right: 1px solid rgba(255,255,255,0.06);
     }
 
     .sidebar-header {
@@ -115,9 +114,10 @@
     }
 
     .nav-link.active {
-      background: rgba(56, 161, 105, 0.15);
-      color: var(--accent);
-      border-left-color: var(--accent);
+      background: rgba(37, 99, 235, 0.16);
+      color: #FFFFFF;
+      border-left-color: var(--primary);
+      font-weight: 500;
     }
 
     .nav-icon {
@@ -128,12 +128,14 @@
 
     .main {
       flex: 1;
-      margin-left: 260px;
+      margin-left: 240px;
       min-height: 100vh;
     }
 
     .topbar {
-      background: var(--card-bg);
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       height: 64px;
       padding: 0 32px;
       display: flex;
@@ -243,15 +245,17 @@
 
     .stat-card {
       background: var(--card-bg);
+      border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 24px;
+      padding: 20px 24px;
       box-shadow: var(--shadow);
-      transition: transform 0.2s, box-shadow 0.2s;
+      transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
     }
 
     .stat-card:hover {
       transform: translateY(-2px);
       box-shadow: var(--shadow-lg);
+      border-color: #CBD5E1;
     }
 
     .stat-icon {
@@ -273,7 +277,8 @@
     .stat-value {
       font-size: 28px;
       font-weight: 700;
-      font-family: "Source Code Pro", monospace;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
       margin-bottom: 4px;
     }
 
@@ -284,9 +289,11 @@
 
     .section {
       background: var(--card-bg);
+      border: 1px solid var(--border);
       border-radius: var(--radius);
       box-shadow: var(--shadow);
       margin-bottom: 24px;
+      overflow-x: auto;
     }
 
     .section-header {
@@ -342,8 +349,8 @@
     }
 
     .amount {
-      font-family: "Source Code Pro", monospace;
-      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
     }
 
     .status-badge {
@@ -419,10 +426,91 @@
 
     .card {
       background: var(--card-bg);
+      border: 1px solid var(--border);
       border-radius: var(--radius);
       box-shadow: var(--shadow);
       padding: 24px;
       margin-bottom: 24px;
+      overflow-x: auto;
+    }
+
+    .donut-chart-wrap {
+      position: relative;
+      width: 170px;
+      height: 170px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .donut-svg {
+      width: 170px;
+      height: 170px;
+      transform: rotate(-90deg);
+      overflow: visible;
+    }
+
+    .donut-segment {
+      fill: none;
+      stroke-width: 24;
+      cursor: pointer;
+      transition: stroke-width 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease, filter 0.25s ease;
+      animation: donutDraw 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .donut-segment:hover,
+    .donut-segment.active {
+      stroke-width: 30;
+      filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.15));
+    }
+
+    @keyframes donutDraw {
+      from {
+        stroke-dashoffset: var(--circumference);
+      }
+      to {
+        stroke-dashoffset: var(--target-offset);
+      }
+    }
+
+    .donut-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .donut-center-value {
+      font-size: 22px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .donut-center-label {
+      font-size: 12px;
+      color: var(--text-light);
+      margin-top: 2px;
+    }
+
+    .chart-legend-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background 0.2s, transform 0.2s;
+      font-size: 13px;
+    }
+
+    .chart-legend-item:hover {
+      background: var(--bg);
+      transform: translateX(4px);
     }
 
     .form-group {
@@ -713,6 +801,17 @@
       gap: 24px;
     }
 
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+
+    .settings-grid .card {
+      margin-bottom: 0;
+    }
+
     .detail-item {
       padding: 16px 0;
       border-bottom: 1px solid var(--border);
@@ -769,6 +868,12 @@
     @media (max-width: 1200px) {
       .stats-grid {
         grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 1024px) {
+      .settings-grid {
+        grid-template-columns: 1fr;
       }
     }
 
@@ -1143,6 +1248,20 @@
     <label class="form-label">动拨日期</label>
     <input type="date" class="form-input" id="drawDate">
   </div>
+  <div class="form-group">
+    <label class="form-label">已动拨金额（元）</label>
+    <input type="number" class="form-input" id="drawnAmount" placeholder="实际放款/动拨金额" min="0" step="10000">
+  </div>
+  <div class="form-group">
+    <label class="form-label">五级分类</label>
+    <select class="form-select" id="riskClass">
+      <option value="normal">正常</option>
+      <option value="attention">关注</option>
+      <option value="substandard">次级</option>
+      <option value="doubtful">可疑</option>
+      <option value="loss">损失</option>
+    </select>
+  </div>
   <div class="form-group" style="grid-column: span 2;">
     <label class="form-label">贷后任务日期</label>
     <div style="display:flex;gap:12px;margin-bottom:8px;flex-wrap:wrap;">
@@ -1205,11 +1324,17 @@ data: {
     tasks: [],
     currentPage: 'dashboard',
     isLoading: true,
+    searchQuery: '',
+    filterStatus: '',
+    filterStage: '',
+    projectTab: 'recent',
+    filterTaskCustomer: '',
+    calendarDate: null,
   },
-  searchQuery: '',
-  filterStatus: '',
-  filterStage: '',
-  projectTab: 'recent',
+  currentCustomerFilter: '',
+  currentSelectedCustomers: [],
+  depositCustomerFilter: '',
+  currentDepositSelectedCustomer: [],
   options: {
     stages: [
       { value: 'pre', label: '贷前调查' },
@@ -1240,8 +1365,7 @@ data: {
       { value: 'urgent', label: '紧急' },
       { value: 'very_urgent', label: '非常紧急' }
     ]
-  }
-},
+  },
 
 async init() {
   if (!await this.checkLogin()) {
@@ -1270,7 +1394,13 @@ async loadData() {
     this.data.customers = customers || [];
     this.data.deposits = deposits || [];
     this.data.tasks = tasks || [];
-    this.data.options = { ...this.options, ...options };
+    // 合并后端选项，只覆盖后端正返回的有效数据，保留默认值
+    this.data.options = { ...this.options };
+    for (const key of Object.keys(options)) {
+      if (options[key] && Array.isArray(options[key]) && options[key].length > 0) {
+        this.data.options[key] = options[key];
+      }
+    }
 
     this.data.isLoading = false;
   } catch (e) {
@@ -1282,9 +1412,6 @@ async loadData() {
 
 renderLoading() {
   document.getElementById('content').innerHTML = '<div class="loading-state"><div class="loading-spinner"></div>加载中...</div>';
-},
-
-async saveData() {
 },
 
 async saveOptions() {
@@ -1357,8 +1484,15 @@ bindEvents() {
   });
 
   document.getElementById('searchInput').addEventListener('input', (e) => {
-    this.data.searchQuery = e.target.value;
-    this.render();
+    clearTimeout(this._searchTimer);
+    this._searchTimer = setTimeout(() => {
+      this.data.searchQuery = e.target.value;
+      this.render();
+    }, 200);
+  });
+
+  document.getElementById('notificationBtn').addEventListener('click', () => {
+    this.showNotifications();
   });
 },
 
@@ -1383,6 +1517,8 @@ openProjectModal(project = null) {
       document.getElementById('editStage').value = project.stage || 'pre';
       document.getElementById('editStatus').value = project.status || 'pending';
       document.getElementById('drawDate').value = project.drawDate || '';
+      document.getElementById('drawnAmount').value = project.drawnAmount ?? '';
+      document.getElementById('riskClass').value = project.riskClass || 'normal';
       const taskDates = project.postLoanTaskDates || [];
       for (let i = 1; i <= 4; i++) {
         const input = document.getElementById('postLoanTaskDate' + i);
@@ -1397,6 +1533,8 @@ openProjectModal(project = null) {
       document.getElementById('urgency').value = 'normal';
       document.getElementById('editStage').value = 'pre';
       document.getElementById('editStatus').value = 'pending';
+      document.getElementById('drawnAmount').value = '';
+      document.getElementById('riskClass').value = 'normal';
       this.currentCustomerFilter = '';
       this.renderCustomerList();
       this.updateSelectedCustomers([]);
@@ -1405,8 +1543,6 @@ openProjectModal(project = null) {
     modal.classList.add('active');
   },
 
-      currentCustomerFilter: '',
-      currentSelectedCustomers: [],
 
 renderCustomerList() {
   const container = document.getElementById('customerList');
@@ -1430,14 +1566,11 @@ renderCustomerList() {
         this.renderCustomerList();
       },
 
-depositCustomerFilter: '',
-
       filterDepositCustomers(value) {
         this.depositCustomerFilter = value;
         this.renderDepositCustomerList();
       },
 
-      currentDepositSelectedCustomer: [],
 
       renderDepositCustomerList() {
         const container = document.getElementById('depositCustomerList');
@@ -1551,7 +1684,7 @@ updateSelectedCustomers(selectedIds) {
         const maxNum = this.data.projects.reduce((max, p) => {
           const num = parseInt(p.id.replace('PRJ', ''));
           return num > max ? num : max;
-        }, 2026000);
+        }, parseInt(new Date().toISOString().slice(0,10).replace(/-/g, '') + '000'));
         return `PRJ${String(maxNum + 1).padStart(6, '0')}`;
       },
 
@@ -1574,6 +1707,9 @@ async saveProject() {
     const editStage = document.getElementById('editStage').value;
     const editStatus = document.getElementById('editStatus').value;
     const drawDate = document.getElementById('drawDate').value;
+    const drawnAmountRaw = document.getElementById('drawnAmount').value;
+    const drawnAmount = drawnAmountRaw !== '' ? parseFloat(drawnAmountRaw) : 0;
+    const riskClass = document.getElementById('riskClass').value || 'normal';
     const postLoanTaskDates = [
       document.getElementById('postLoanTaskDate1').value,
       document.getElementById('postLoanTaskDate2').value,
@@ -1586,7 +1722,9 @@ async saveProject() {
       return;
     }
 
-    const customerNames = this.data.customers.filter(c => customerIds.includes(c.customerNo)).map(c => c.name);
+    const selectedCustomers = this.data.customers.filter(c => customerIds.includes(c.customerNo));
+    const customerNames = selectedCustomers.map(c => c.name);
+    const customerType = selectedCustomers[0]?.type || 'enterprise';
     const existingIndex = this.data.projects.findIndex(p => p.id === projectCode);
 
     const projectData = {
@@ -1594,6 +1732,7 @@ async saveProject() {
       name: projectName,
       customerIds: customerIds,
       customerNames: customerNames,
+      customerType: customerType,
       amount: amount,
       term: term,
       rate: rate,
@@ -1606,6 +1745,8 @@ async saveProject() {
       createdAt: startDate ? new Date(startDate).toISOString() : (existingIndex >= 0 ? this.data.projects[existingIndex].createdAt : new Date().toISOString()),
       endDate: endDate ? new Date(endDate).toISOString() : null,
       drawDate: drawDate,
+      drawnAmount: drawnAmount,
+      riskClass: riskClass,
       postLoanTaskDates: postLoanTaskDates,
       tasks: existingIndex >= 0 ? this.data.projects[existingIndex].tasks : this.generateTasks('pending', 'pre')
     };
@@ -1658,7 +1799,10 @@ getStats() {
   stats.totalAmount = projects.reduce((sum, p) => sum + p.amount, 0);
   const completedStatus = this.data.options.statuses.find(s => s.label === '已完成');
   if (completedStatus) {
-    stats.approvedAmount = projects.filter(p => p.status === completedStatus.value).reduce((sum, p) => sum + p.amount, 0);
+    stats.approvedAmount = projects.reduce((sum, p) => {
+      if (p.drawnAmount && p.drawnAmount > 0) return sum + p.drawnAmount;
+      return p.status === completedStatus.value ? sum + p.amount : sum;
+    }, 0);
     stats.passRate = total > 0 ? ((stats[completedStatus.value] || 0) / total * 100).toFixed(1) : 0;
   }
   return stats;
@@ -1733,7 +1877,7 @@ getGuaranteeTypeText(type) {
         }
 
         const page = this.data.currentPage;
-        const titles = { dashboard: '仪表板', projects: '项目管理', tasks: '待办任务', statistics: '数据统计', settings: '系统设置' };
+        const titles = { dashboard: '仪表板', projects: '项目管理', tasks: '待办任务', statistics: '数据统计', customers: '客户管理', deposits: '存款管理', settings: '系统设置' };
         document.getElementById('pageTitle').textContent = titles[page] || '仪表板';
 
         const renderers = {
@@ -1773,7 +1917,7 @@ renderDashboard() {
 
   const currentTab = this.data.projectTab;
   const displayProjects = currentTab === 'unfinished' ? unfinishedProjects : (currentTab === 'important' ? importantProjects : recentProjects);
-  const tabTitle = currentTab === 'unfinished' ? '未完成项目' : (currentTab === '重要项目' ? '重要项目' : '最近项目');
+  const tabTitle = currentTab === 'unfinished' ? '未完成项目' : (currentTab === 'important' ? '重要项目' : '最近项目');
 
   return `
     <div class="stats-grid fade-in">
@@ -1865,7 +2009,7 @@ renderDashboard() {
   ` : `
   <div class="empty-state">
     <div class="empty-icon">✅</div>
-    <p>暂无数待办任务</p>
+    <p>暂无待办任务</p>
   </div>
   `}
   </div>
@@ -1904,11 +2048,11 @@ renderProjects() {
 <div class="filter-bar fade-in">
   <select class="filter-select" id="statusFilter" onchange="App.filterByStatus()">
     <option value="">全部状态</option>
-    ${this.data.options.statuses.map(s => `<option value="${s.value}">${s.label}</option>`).join('')}
+    ${this.data.options.statuses.map(s => `<option value="${s.value}" ${this.data.filterStatus === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
   </select>
   <select class="filter-select" id="stageFilter" onchange="App.filterByStage()">
     <option value="">全部阶段</option>
-    ${this.data.options.stages.map(s => `<option value="${s.value}">${s.label}</option>`).join('')}
+    ${this.data.options.stages.map(s => `<option value="${s.value}" ${this.data.filterStage === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
   </select>
   ${stageFilter ? `<button class="btn btn-secondary" onclick="App.clearStageFilter()">清除筛选</button>` : ''}
   <button class="btn btn-primary" onclick="App.exportProjectsXlsx()">导出Excel</button>
@@ -1942,7 +2086,10 @@ renderProjects() {
     const g = Math.min(255, Math.floor((1 - percent / 100) * 200 + 50));
     const color = `rgb(${r}, ${g}, 80)`;
     const color2 = p.endDate ? '#38a169' : color;
-    const currentNode = p.stage === 'pre' ? '客户尽职调查' : (p.stage === 'mid' ? '初审评估' : '首次检查');
+    const firstPendingTask = (p.tasks || []).find(t => !t.completed);
+    const currentNode = firstPendingTask
+      ? firstPendingTask.title
+      : (p.stage === 'pre' ? '客户尽职调查' : (p.stage === 'mid' ? '初审评估' : '首次检查'));
     return `
             <tr>
               <td>${p.id}</td>
@@ -1977,10 +2124,10 @@ renderProjects() {
             `;
     }).join('') : `
             <tr>
-              <td colspan="9">
+              <td colspan="10">
                 <div class="empty-state">
                   <div class="empty-icon">📁</div>
-                  <p>暂无数项目数据</p>
+                  <p>暂无项目数据</p>
                 </div>
               </td>
             </tr>
@@ -2160,7 +2307,11 @@ async saveTask(existingId) {
       await API.updateTask(existingId, taskData);
       this.data.tasks[idx] = taskData;
     } else {
-      const newId = 'T' + String(this.data.tasks.length + 1).padStart(3, '0');
+      const maxNum = this.data.tasks.reduce((max, t) => {
+        const num = parseInt(t.id.replace(/^T/, ''));
+        return num > max ? num : max;
+      }, 0);
+      const newId = 'T' + String(maxNum + 1).padStart(3, '0');
       const taskData = { id: newId, title, customerNo, dueDate, completed: false };
       await API.createTask(taskData);
       this.data.tasks.push(taskData);
@@ -2211,22 +2362,39 @@ const stageCounts = {};
     color: stageColors[s.value] || '#718096'
   }));
 
-    const buildPie = (data) => {
-      let gradient = '';
-      let current = 0;
-      data.forEach((item, i) => {
-        if (item.count > 0) {
-          const start = current;
-          current += (item.count / total) * 360;
-          const end = current;
-          gradient += (gradient ? ', ' : '') + item.color + ' ' + start + 'deg ' + end + 'deg';
-        }
-      });
-      return gradient || '#e2e8f0 0deg 360deg';
+    const buildDonutSvg = (data, chartId, onClickFn) => {
+      const r = 64;
+      const c = 2 * Math.PI * r;
+      let offset = 0;
+      const segments = data.filter(d => d.count > 0).map(item => {
+        const len = (item.count / total) * c;
+        const pct = ((item.count / total) * 100).toFixed(1);
+        const segOffset = -offset;
+        offset += len;
+        return `<circle class="donut-segment" cx="85" cy="85" r="${r}" stroke="${item.color}"
+          stroke-dasharray="${len} ${c}"
+          style="--circumference:${c};--target-offset:${segOffset};stroke-dashoffset:${c};"
+          onmouseenter="App.highlightChart('${chartId}', '${item.label}', '${item.count} (${pct}%)')"
+          onmouseleave="App.resetChart('${chartId}', '${stats.total}', '总项目')"
+          onclick="${onClickFn}('${item.key}')"></circle>`;
+      }).join('');
+
+      return `
+        <div class="donut-chart-wrap">
+          <svg class="donut-svg" viewBox="0 0 170 170">
+            <circle cx="85" cy="85" r="${r}" fill="none" stroke="#E2E8F0" stroke-width="24"></circle>
+            ${segments}
+          </svg>
+          <div class="donut-center">
+            <div class="donut-center-value" id="${chartId}-val">${stats.total}</div>
+            <div class="donut-center-label" id="${chartId}-lbl">总项目</div>
+          </div>
+        </div>
+      `;
     };
 
-    const statusGradient = buildPie(statusData);
-    const stageGradient = buildPie(stageData);
+    const statusDonut = buildDonutSvg(statusData, 'statusChart', 'App.filterProjectByStatus');
+    const stageDonut = buildDonutSvg(stageData, 'stageChart', 'App.filterProjectByStage');
 
     return `
     <div class="stats-grid fade-in">
@@ -2254,29 +2422,31 @@ const stageCounts = {};
 
           <div class="detail-grid fade-in">
             <div class="card" style="text-align:center;">
-              <h3 style="margin-bottom: 16px; font-size: 16px;">项目状态分布（点击进入筛选）</h3>
+              <h3 style="margin-bottom: 20px; font-size: 16px;">项目状态分布（点击进入筛选）</h3>
               <div style="display:flex;justify-content:center;align-items:center;gap:32px;flex-wrap:wrap;">
-                <div style="position:relative;">
-                  <div style="width:150px;height:150px;border-radius:50%;background:conic-gradient(${statusGradient});cursor:pointer;" onclick="App.filterByStatus()"></div>
-                </div>
+                ${statusDonut}
                 <div style="text-align:left;">
-                  ${statusData.map(s => `<div style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer;" onclick="App.filterProjectByStatus('${s.key}')"><span style="width:12px;height:12px;background:${s.color};border-radius:2px;"></span><span>${s.label}: ${s.count}</span></div>`).join('')}
+                  ${statusData.map(s => {
+                    const pct = total > 0 ? ((s.count / total) * 100).toFixed(1) : '0.0';
+                    return `<div class="chart-legend-item" onmouseenter="App.highlightChart('statusChart', '${s.label}', '${s.count} (${pct}%)')" onmouseleave="App.resetChart('statusChart', '${stats.total}', '总项目')" onclick="App.filterProjectByStatus('${s.key}')"><span style="width:12px;height:12px;background:${s.color};border-radius:3px;flex-shrink:0;"></span><span>${s.label}: <strong>${s.count}</strong></span></div>`;
+                  }).join('')}
                 </div>
               </div>
             </div>
 
             <div class="card" style="text-align:center;">
-              <h3 style="margin-bottom: 16px; font-size: 16px;">项目阶段分布（点击进入筛选）</h3>
+              <h3 style="margin-bottom: 20px; font-size: 16px;">项目阶段分布（点击进入筛选）</h3>
               <div style="display:flex;justify-content:center;align-items:center;gap:32px;flex-wrap:wrap;">
-                <div style="position:relative;">
-                  <div style="width:150px;height:150px;border-radius:50%;background:conic-gradient(${stageGradient});cursor:pointer;" onclick="App.filterByStage()"></div>
-                </div>
+                ${stageDonut}
                 <div style="text-align:left;">
-                  ${stageData.map(s => `<div style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer;" onclick="App.filterProjectByStage('${s.key}')"><span style="width:12px;height:12px;background:${s.color};border-radius:2px;"></span><span>${s.label}: ${s.count}</span></div>`).join('')}
+                  ${stageData.map(s => {
+                    const pct = total > 0 ? ((s.count / total) * 100).toFixed(1) : '0.0';
+                    return `<div class="chart-legend-item" onmouseenter="App.highlightChart('stageChart', '${s.label}', '${s.count} (${pct}%)')" onmouseleave="App.resetChart('stageChart', '${stats.total}', '总项目')" onclick="App.filterProjectByStage('${s.key}')"><span style="width:12px;height:12px;background:${s.color};border-radius:3px;flex-shrink:0;"></span><span>${s.label}: <strong>${s.count}</strong></span></div>`;
+                  }).join('')}
                 </div>
               </div>
-</div>
-</div>
+            </div>
+          </div>
 `;
 },
 
@@ -2302,7 +2472,13 @@ postProjects.forEach(p => {
         if (!customerTaskMap[cid]) {
           customerTaskMap[cid] = { name: customer.name, customerNo: cid, days: new Set() };
         }
-        customerTaskMap[cid].days.add(Math.floor(Math.random() * daysInMonth) + 1);
+        // 从项目的真实贷后任务日期中提取当前月份的日期
+        (p.postLoanTaskDates || []).forEach(dateStr => {
+          const d = new Date(dateStr);
+          if (d.getFullYear() === year && d.getMonth() === month) {
+            customerTaskMap[cid].days.add(d.getDate());
+          }
+        });
       }
     });
   });
@@ -2539,7 +2715,7 @@ async saveCustomer(existingCustomerNo) {
     </thead>
     <tbody>
     ${deposits.map(d => {
-      const spread = (d.rate || 0) - (d.ftpRate || 0);
+      const spread = (d.ftpRate || 0) - (d.rate || 0);
       let daysLeft = '';
       let daysStyle = '';
       if (d.maturityDate) {
@@ -2592,7 +2768,8 @@ renderSettings() {
   };
 
   return `
-  <div class="card fade-in">
+  <div class="settings-grid fade-in">
+  <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;margin-bottom:24px;" onclick="App.toggleSection('pwSection')">
       <h3 style="font-size:16px;">🔐 密码管理</h3>
       <span id="pwSectionIcon" style="font-size:12px;">▼</span>
@@ -2614,7 +2791,7 @@ renderSettings() {
     </div>
   </div>
 
-  <div class="card fade-in" style="margin-top: 24px;">
+  <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;margin-bottom:24px;" onclick="App.toggleSection('optSection')">
       <h3 style="font-size:16px;">📋 选项配置管理</h3>
       <span id="optSectionIcon" style="font-size:12px;">▼</span>
@@ -2648,7 +2825,7 @@ renderSettings() {
     </div>
   </div>
 
-  <div class="card fade-in" style="margin-top: 24px;">
+  <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;margin-bottom:24px;" onclick="App.toggleSection('sysSection')">
       <h3 style="font-size:16px;">⚙️ 系统设置</h3>
       <span id="sysSectionIcon" style="font-size:12px;">▼</span>
@@ -2674,7 +2851,7 @@ renderSettings() {
     </div>
   </div>
 
-  <div class="card fade-in" style="margin-top: 24px;">
+  <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;margin-bottom:24px;" onclick="App.toggleSection('dataSection')">
       <h3 style="font-size:16px;">💾 数据管理</h3>
       <span id="dataSectionIcon" style="font-size:12px;">▼</span>
@@ -2686,6 +2863,7 @@ renderSettings() {
         <button class="btn btn-danger" onclick="App.clearData()">清空数据</button>
       </div>
     </div>
+  </div>
   </div>
 `;
 },
@@ -2771,6 +2949,14 @@ showProjectDetail(id) {
           <div class="detail-value">${project.drawDate || '待确定'}</div>
         </div>
         <div class="detail-item">
+          <div class="detail-label">已动拨金额 / 动拨率</div>
+          <div class="detail-value amount">${this.formatAmountInWan(project.drawnAmount || 0)} (${project.amount > 0 ? (((project.drawnAmount || 0) / project.amount) * 100).toFixed(1) : '0.0'}%)</div>
+        </div>
+        <div class="detail-item">
+          <div class="detail-label">五级分类</div>
+          <div class="detail-value">${({ normal: '正常', attention: '关注', substandard: '次级', doubtful: '可疑', loss: '损失' }[project.riskClass || 'normal'] || '正常')}</div>
+        </div>
+        <div class="detail-item">
           <div class="detail-label">贷后任务日期</div>
           <div class="detail-value">
             ${postLoanDates.length > 0 ? postLoanDates.map((d, i) => `<span style="margin-right:8px;">第${i+1}次: ${d}</span>`).join('<br>') : '待设置'}
@@ -2799,6 +2985,33 @@ showProjectDetail(id) {
       </ul>
     </div>
 
+    <div style="margin-top: 24px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h4 style="font-size: 14px; color: var(--text-light);">附件资料 (R2 存储)</h4>
+        <label class="btn btn-secondary" style="padding:4px 12px;font-size:12px;cursor:pointer;">
+          + 上传附件
+          <input type="file" style="display:none;" onchange="App.uploadProjectFile('${project.id}', this)">
+        </label>
+      </div>
+      ${(project.attachments && project.attachments.length > 0) ? `
+      <ul class="task-list">
+        ${project.attachments.map(f => `
+        <li class="task-item" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span>📎</span>
+            <span style="font-size:14px;">${f.name}</span>
+            <span style="font-size:12px;color:var(--text-light);">(${(f.size / 1024).toFixed(1)} KB)</span>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="App.downloadProjectFile('${f.key}', '${f.name}')">下载</button>
+            <button class="btn btn-danger" style="padding:4px 8px;font-size:12px;" onclick="App.deleteProjectFile('${project.id}', '${f.key}')">删除</button>
+          </div>
+        </li>
+        `).join('')}
+      </ul>
+      ` : '<div style="font-size:13px;color:var(--text-lighter);padding:8px 0;">暂无附件资料</div>'}
+    </div>
+
     <div style="margin-top: 24px; display: flex; gap: 12px; justify-content: flex-end;">
       <button class="btn btn-secondary" onclick="App.editProject('${project.id}'); App.closeModal('detailModal');">编辑项目</button>
       ${project.status !== 'completed' ? `<button class="btn btn-primary" onclick="App.updateProjectStatus('${project.id}')">推进流程</button>` : ''}
@@ -2814,10 +3027,10 @@ showProjectDetail(id) {
         if (project) this.openProjectModal(project);
       },
 
-      toggleTask(taskId, projectId) {
+      async toggleTask(taskId, projectId) {
         if (!projectId) {
           for (const p of this.data.projects) {
-            const task = p.tasks?.find(t => t.id == taskId);
+            const task = p.tasks?.find(t => t.id === taskId);
             if (task) { projectId = p.id; break; }
           }
         }
@@ -2825,10 +3038,19 @@ showProjectDetail(id) {
         const project = this.data.projects.find(p => p.id === projectId);
         if (!project || !project.tasks) return;
 
-        const task = project.tasks.find(t => t.id == taskId);
+        const task = project.tasks.find(t => t.id === taskId);
         if (task) {
           task.completed = !task.completed;
-          this.render();
+          try {
+            await API.updateProject(project.id, project);
+            if (document.getElementById('detailModal').classList.contains('active')) {
+              this.showProjectDetail(project.id);
+            }
+            this.render();
+          } catch (e) {
+            task.completed = !task.completed;
+            alert('更新任务状态失败: ' + e.message);
+          }
         }
       },
 
@@ -2880,12 +3102,6 @@ switchProjectTab(tab) {
   this.data.projectTab = tab;
   this.render();
 },
-
-      filterByStatus() {
-        const filter = document.getElementById('statusFilter');
-        this.data.filterStatus = filter.value;
-        this.render();
-      },
 
       filterByStage() {
         const filter = document.getElementById('stageFilter');
@@ -2941,7 +3157,7 @@ exportProjectsXlsx() {
     URL.revokeObjectURL(url);
   },
 
-      importData() {
+      async importData() {
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = '.json';
@@ -2952,16 +3168,18 @@ exportProjectsXlsx() {
           try {
             const data = JSON.parse(text);
             if (Array.isArray(data)) {
-              this.data.projects = data;
+              const imported = [];
               for (const p of data) {
                 try {
                   await API.createProject(p);
+                  imported.push(p);
                 } catch (e) {
-                  console.error('Failed to import project:', p.id, e);
+                  console.error('导入失败:', p.id, e);
                 }
               }
+              this.data.projects = imported;
               this.render();
-              alert('导入成功');
+              alert(`导入完成：成功 ${imported.length} 条` + (imported.length < data.length ? `，失败 ${data.length - imported.length} 条` : ''));
             }
           } catch {
             alert('文件格式错误');
@@ -2970,18 +3188,52 @@ exportProjectsXlsx() {
         input.click();
       },
 
-      clearData() {
-        if (confirm('确定要清空所有数据吗？此操作不可撤销。')) {
-          this.data.projects = [];
-          this.data.customers = [];
-          this.data.deposits = [];
-          this.data.tasks = [];
-          this.render();
-        }
-      },
+async clearData() {
+  if (!confirm('确定要清空所有数据吗？此操作不可撤销。')) return;
 
-checkLogin() {
-  return true;
+  try {
+    await API.clearAllData();
+    this.data.projects = [];
+    this.data.customers = [];
+    this.data.deposits = [];
+    this.data.tasks = [];
+    this.render();
+    alert('已清空所有数据');
+  } catch (e) {
+    alert('清空失败: ' + e.message);
+  }
+},
+
+async checkLogin() {
+  const token = sessionStorage.getItem('auth_token');
+  if (token) return true;
+
+  document.getElementById('loginOverlay').classList.add('active');
+  return false;
+},
+
+async doLogin() {
+  const password = document.getElementById('loginPassword').value;
+  const errorEl = document.getElementById('loginError');
+  if (!password) {
+    errorEl.textContent = '请输入密码';
+    errorEl.style.display = 'block';
+    return;
+  }
+  try {
+    const result = await API.login(password);
+    if (result.success) {
+      sessionStorage.setItem('auth_token', result.token);
+      document.getElementById('loginOverlay').classList.remove('active');
+      this.init();
+    } else {
+      errorEl.textContent = '密码错误';
+      errorEl.style.display = 'block';
+    }
+  } catch (e) {
+    errorEl.textContent = '登录失败: ' + e.message;
+    errorEl.style.display = 'block';
+  }
 },
 
       toggleSubMenu(event, menuId) {
@@ -3026,7 +3278,12 @@ checkLogin() {
       },
 
       filterByStatus(status) {
-        this.data.filterStatus = status || '';
+        if (arguments.length === 0) {
+          const filter = document.getElementById('statusFilter');
+          this.data.filterStatus = filter ? filter.value : '';
+        } else {
+          this.data.filterStatus = status || '';
+        }
         this.data.currentPage = 'projects';
         document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
         document.querySelector('[data-page="projects"]')?.classList.add('active');
@@ -3132,7 +3389,12 @@ openDepositModal(deposit = null) {
       },
 
 async saveDeposit(existingId) {
-  const id = existingId || `D${String(this.data.deposits.length + 1).padStart(3, '0')}`;
+  const inputId = document.getElementById('depositId')?.value.trim();
+  const maxNum = this.data.deposits.reduce((max, d) => {
+    const num = parseInt(String(d.id).replace(/^D/, ''));
+    return !isNaN(num) && num > max ? num : max;
+  }, 0);
+  const id = existingId || inputId || `D${String(maxNum + 1).padStart(3, '0')}`;
   const customerId = this.currentDepositSelectedCustomer[0] || '';
   const customerName = this.data.customers.find(c => c.customerNo === customerId)?.name || '';
   const productName = document.getElementById('depositProductName').value || '';
@@ -3193,7 +3455,7 @@ async deleteProject(id) {
         const start = new Date(project.createdAt).getTime();
         const end = project.endDate ? new Date(project.endDate).getTime() : Date.now();
         const days = Math.floor((end - start) / (1000 * 60 * 60 * 24));
-        const maxDays = 90;
+        const maxDays = (project.term || 3) * 30;
         const percent = Math.min((days / maxDays) * 100, 100);
         const r = Math.min(255, Math.floor((percent / 100) * 255));
         const g = Math.min(255, Math.floor((1 - percent / 100) * 200 + 50));
@@ -3246,6 +3508,14 @@ async editOption(type, value) {
     return;
   }
 
+  // 如果修改的是状态、阶段等被项目引用的选项，警告可能产生孤儿数据
+  if (newValue !== value && ['stages', 'statuses', 'guaranteeTypes', 'urgencies'].includes(type)) {
+    const affected = this.data.projects.filter(p => p.stage === value || p.status === value || p.guaranteeType === value || p.urgency === value);
+    if (affected.length > 0 && !confirm(`⚠️ 有 ${affected.length} 个项目使用了旧值"${option.value}"。修改后将导致这些数据无法匹配，是否继续？`)) {
+      return;
+    }
+  }
+
   option.value = newValue;
   option.label = newLabel;
   await this.saveOptions();
@@ -3261,22 +3531,22 @@ async deleteOption(type, value) {
 
 generateTasks(status, stage) {
         const preTasks = [
-          { id: 1, title: '客户尽职调查', completed: false },
-          { id: 2, title: '资料收集与核实', completed: false },
-          { id: 3, title: '信用评估报告', completed: false },
-          { id: 4, title: '实地考察', completed: false }
+          { id: 'G1', title: '客户尽职调查', completed: false },
+          { id: 'G2', title: '资料收集与核实', completed: false },
+          { id: 'G3', title: '信用评估报告', completed: false },
+          { id: 'G4', title: '实地考察', completed: false }
         ];
         const midTasks = [
-          { id: 5, title: '初审评估', completed: false },
-          { id: 6, title: '复审评估', completed: false },
-          { id: 7, title: '终审决策', completed: false },
-          { id: 8, title: '合同签订', completed: false }
+          { id: 'G5', title: '初审评估', completed: false },
+          { id: 'G6', title: '复审评估', completed: false },
+          { id: 'G7', title: '终审决策', completed: false },
+          { id: 'G8', title: '合同签订', completed: false }
         ];
         const postTasks = [
-          { id: 9, title: '首次检查', completed: false },
-          { id: 10, title: '定期检查', completed: false },
-          { id: 11, title: '风险评估', completed: false },
-          { id: 12, title: '到期处理', completed: false }
+          { id: 'G9', title: '首次检查', completed: false },
+          { id: 'G10', title: '定期检查', completed: false },
+          { id: 'G11', title: '风险评估', completed: false },
+          { id: 'G12', title: '到期处理', completed: false }
         ];
 
         let tasks = [];
@@ -3291,10 +3561,134 @@ generateTasks(status, stage) {
         return tasks;
       },
 
+async uploadProjectFile(projectId, inputEl) {
+  const file = inputEl.files?.[0];
+  if (!file) return;
+  try {
+    const res = await API.uploadFile(file, projectId);
+    const project = this.data.projects.find(p => p.id === projectId);
+    if (project && res.file) {
+      project.attachments = project.attachments || [];
+      project.attachments.push(res.file);
+      this.showProjectDetail(projectId);
+    }
+  } catch (e) {
+    alert('上传失败: ' + e.message);
+  } finally {
+    inputEl.value = '';
+  }
+},
+
+async downloadProjectFile(key, filename) {
+  try {
+    await API.downloadFile(key, filename);
+  } catch (e) {
+    alert('下载失败: ' + e.message);
+  }
+},
+
+async deleteProjectFile(projectId, key) {
+  if (!confirm('确定要删除该附件吗？')) return;
+  try {
+    await API.deleteFile(key);
+    const project = this.data.projects.find(p => p.id === projectId);
+    if (project && project.attachments) {
+      project.attachments = project.attachments.filter(f => f.key !== key);
+      this.showProjectDetail(projectId);
+    }
+  } catch (e) {
+    alert('删除失败: ' + e.message);
+  }
+},
+
+async changePassword() {
+  const currentPassword = document.getElementById('currentPassword')?.value || '';
+  const newPassword = document.getElementById('newPassword')?.value || '';
+  const confirmPassword = document.getElementById('confirmPassword')?.value || '';
+
+  if (!currentPassword || !newPassword) {
+    alert('请填写当前密码和新密码');
+    return;
+  }
+  if (newPassword.length < 6) {
+    alert('新密码长度不能少于 6 位');
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    alert('两次输入的新密码不一致');
+    return;
+  }
+  try {
+    await API.changePassword(currentPassword, newPassword);
+    document.getElementById('currentPassword').value = '';
+    document.getElementById('newPassword').value = '';
+    document.getElementById('confirmPassword').value = '';
+    alert('密码修改成功');
+  } catch (e) {
+    alert('修改密码失败: ' + e.message);
+  }
+},
+
+showNotifications() {
+  const today = new Date(new Date().toDateString());
+  const overdueTasks = this.data.tasks.filter(t => !t.completed && t.dueDate && new Date(t.dueDate) < today);
+  const expiringDeposits = this.data.deposits.filter(d => {
+    if (!d.maturityDate) return false;
+    const diff = Math.ceil((new Date(d.maturityDate) - today) / 86400000);
+    return diff >= 0 && diff <= 30;
+  });
+
+  document.getElementById('detailModal').classList.add('active');
+  document.querySelector('#detailModal .modal-title').textContent = '🔔 消息提醒';
+  document.getElementById('detailContent').innerHTML = `
+    <div style="margin-bottom:20px;">
+      <h4 style="font-size:14px;color:var(--danger);margin-bottom:8px;">⚠️ 已逾期任务 (${overdueTasks.length})</h4>
+      ${overdueTasks.length ? overdueTasks.map(t => `<div style="padding:8px;border-bottom:1px solid var(--border);font-size:13px;">${t.title}（截止：${t.dueDate}）</div>`).join('') : '<div style="font-size:13px;color:var(--text-lighter);">暂无逾期任务</div>'}
+    </div>
+    <div>
+      <h4 style="font-size:14px;color:var(--warning);margin-bottom:8px;">💵 30天内到期存款 (${expiringDeposits.length})</h4>
+      ${expiringDeposits.length ? expiringDeposits.map(d => `<div style="padding:8px;border-bottom:1px solid var(--border);font-size:13px;">${d.customerName} - ${d.productName || d.type}（到期：${d.maturityDate}）</div>`).join('') : '<div style="font-size:13px;color:var(--text-lighter);">暂无即将到期存款</div>'}
+    </div>
+  `;
+  document.getElementById('notificationDot').style.display = 'none';
+},
+
+highlightChart(chartId, label, value) {
+  const valEl = document.getElementById(`${chartId}-val`);
+  const lblEl = document.getElementById(`${chartId}-lbl`);
+  if (valEl) valEl.textContent = value;
+  if (lblEl) lblEl.textContent = label;
+},
+
+resetChart(chartId, defaultVal, defaultLbl) {
+  const valEl = document.getElementById(`${chartId}-val`);
+  const lblEl = document.getElementById(`${chartId}-lbl`);
+  if (valEl) valEl.textContent = defaultVal;
+  if (lblEl) lblEl.textContent = defaultLbl;
+},
+
 bindPageEvents() {}
     };
 
     document.addEventListener('DOMContentLoaded', () => App.init());
   </script>
+  <div id="loginOverlay" class="modal-overlay active" style="z-index:9999;">
+    <div class="modal" style="max-width:400px;">
+      <div class="modal-header">
+        <h3 class="modal-title">🔐 信贷项目管理平台</h3>
+      </div>
+      <div class="modal-body">
+        <div style="text-align:center;margin-bottom:24px;color:var(--text-light);font-size:14px;">请输入管理密码以继续</div>
+        <div class="form-group">
+          <label class="form-label">管理密码</label>
+          <input type="password" class="form-input" id="loginPassword" placeholder="请输入密码" style="font-size:16px;" onkeydown="if(event.key==='Enter')App.doLogin()">
+        </div>
+        <div id="loginError" style="color:var(--danger);font-size:13px;margin-top:8px;display:none;"></div>
+      </div>
+      <div class="modal-footer" style="justify-content:center;">
+        <button class="btn btn-primary" onclick="App.doLogin()" style="min-width:120px;">登录</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

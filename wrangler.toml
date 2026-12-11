@@ -2,10 +2,18 @@ name = "credit-management-api"
 main = "workers/api/index.js"
 compatibility_date = "2024-01-01"
 
-[[d1_databases]]
-binding = "DB"
-database_name = "credit-management-db"
-database_id = "c8d44cca-3f5c-4c42-a23e-0267f203aef7"
+# Cloudflare KV Namespace (用于存储项目、客户、存款、任务、系统配置与认证信息)
+# 请在 Cloudflare Dashboard 或通过 `wrangler kv:namespace create "CREDIT_KV"` 创建后填入实际 id
+[[kv_namespaces]]
+binding = "KV"
+id = "3b7543a261c24a72bb8982c630608064"
+
+# Cloudflare R2 Bucket (用于存储信贷项目附件资料)
+# 请通过 `wrangler r2 bucket create credit-management-files` 创建
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "credit-management-files"
 
 [vars]
-API_PASSWORD = "admin123"
+# 建议生产环境使用 `wrangler secret put API_PASSWORD` 和 `wrangler secret put JWT_SECRET` 覆盖
+DEFAULT_PASSWORD = "admin123"
